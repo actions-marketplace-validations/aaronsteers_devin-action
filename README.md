@@ -22,7 +22,8 @@ A reusable GitHub action which calls out to Devin.ai, creating a new Devin sessi
 | `comment-id`   | Comment ID for context and reply chaining                                  | false    |          |
 | `issue-number` | Issue number for context gathering                                          | false    |          |
 | `playbook-macro` | Playbook macro for structured workflows - should start with '!' (e.g., !my_playbook) | false    |          |
-| `prompt-text`  | Additional custom prompt text                                               | false    |          |
+| `prompt-text`  | Additional custom prompt text. Values over ~128 KiB exceed Linux's per-environment-variable limit; use `prompt-file` for larger prompts. | false | |
+| `prompt-file` | Path to a file containing the prompt text. Use this for prompts over ~128 KiB, which exceed Linux's per-environment-variable limit for `prompt-text`. | false | |
 | `devin-token`  | Devin API Token (required for authentication)                              | true     |          |
 | `github-token` | GitHub Token (required for posting comments and accessing repo context)    | false    |          |
 | `start-message`| Custom message for the start comment                                       | false    | 🤖 **Starting Devin AI session...** |
@@ -84,7 +85,7 @@ tags: |
 
 ```yaml
 - name: Create Devin Session
-  uses: aaronsteers/devin-action@v1
+  uses: airbytehq/devin-action@v1
   with:
     prompt-text: "Please review this code and suggest improvements"
     devin-token: ${{ secrets.DEVIN_TOKEN }}
@@ -99,7 +100,7 @@ This action is designed to work with slash commands in issue and PR comments. Th
 
 ```yaml
 - name: Run Devin from Comment
-  uses: aaronsteers/devin-action@v1
+  uses: airbytehq/devin-action@v1
   with:
     comment-id: ${{ github.event.comment.id }}
     issue-number: ${{ github.event.issue.number }}
@@ -112,7 +113,7 @@ This action is designed to work with slash commands in issue and PR comments. Th
 
 ```yaml
 - name: Run Devin with Playbook Macro
-  uses: aaronsteers/devin-action@v1
+  uses: airbytehq/devin-action@v1
   with:
     playbook-macro: "!fix-ci-failures"
     issue-number: ${{ github.event.issue.number }}
@@ -136,7 +137,7 @@ You can provide either a session ID or a full session URL:
 ```yaml
 # Using a session ID
 - name: Send Message to Existing Devin Session
-  uses: aaronsteers/devin-action@v1
+  uses: airbytehq/devin-action@v1
   with:
     reuse-session: 'c002a79b24b74f5b918ebc7dc6c5205b'
     prompt-text: |
@@ -147,7 +148,7 @@ You can provide either a session ID or a full session URL:
 
 # Using a session URL (session ID is automatically extracted)
 - name: Send Message to Existing Devin Session
-  uses: aaronsteers/devin-action@v1
+  uses: airbytehq/devin-action@v1
   with:
     reuse-session: 'https://app.devin.ai/sessions/c002a79b24b74f5b918ebc7dc6c5205b'
     prompt-text: |
@@ -166,7 +167,7 @@ Use `wait-for-stopped-status` to poll the Devin session until it reaches any non
 **Wait during session creation (single step):**
 
 ```yaml
-- uses: aaronsteers/devin-action@v1
+- uses: airbytehq/devin-action@v1
   id: devin
   with:
     devin-token: ${{ secrets.DEVIN_AI_API_KEY }}
@@ -178,7 +179,7 @@ Use `wait-for-stopped-status` to poll the Devin session until it reaches any non
 **Wait on an existing session (multi-step):**
 
 ```yaml
-- uses: aaronsteers/devin-action@v1
+- uses: airbytehq/devin-action@v1
   id: create
   with:
     devin-token: ${{ secrets.DEVIN_AI_API_KEY }}
@@ -187,7 +188,7 @@ Use `wait-for-stopped-status` to poll the Devin session until it reaches any non
 
 # ... other steps ...
 
-- uses: aaronsteers/devin-action@v1
+- uses: airbytehq/devin-action@v1
   id: wait
   with:
     devin-token: ${{ secrets.DEVIN_AI_API_KEY }}
@@ -228,7 +229,7 @@ This is particularly useful for automated triage workflows where one Devin sessi
 
 ```yaml
 - name: Analyze Devin Session
-  uses: aaronsteers/devin-action@v1
+  uses: airbytehq/devin-action@v1
   with:
     prompt-text: "Triage the linked session and identify the root cause of the reported issue."
     devin-token: ${{ secrets.DEVIN_TOKEN }}
@@ -247,7 +248,7 @@ When `session-links` is provided without `advanced-mode`, the action automatical
 
 ```yaml
 - name: Analyze Session (auto-detect)
-  uses: aaronsteers/devin-action@v1
+  uses: airbytehq/devin-action@v1
   with:
     prompt-text: "Review this session and summarize what happened."
     devin-token: ${{ secrets.DEVIN_TOKEN }}
@@ -261,7 +262,7 @@ Use `max-acu-limit` to cap the compute budget for v3 sessions:
 
 ```yaml
 - name: Budget-limited Session
-  uses: aaronsteers/devin-action@v1
+  uses: airbytehq/devin-action@v1
   with:
     prompt-text: "Quick analysis of this session."
     devin-token: ${{ secrets.DEVIN_TOKEN }}
@@ -288,7 +289,7 @@ YAML is usually easier to read inside a workflow since you can skip the quotes a
 ```yaml
 - name: Run Devin with Structured Output
   id: devin
-  uses: aaronsteers/devin-action@v1
+  uses: airbytehq/devin-action@v1
   with:
     devin-token: ${{ secrets.DEVIN_AI_API_KEY }}
     org-id: ${{ vars.DEVIN_ORG_ID }}
@@ -320,8 +321,10 @@ The structured output can then be consumed by later workflow steps:
 
 ```yaml
 - name: Use structured output
-  run: |
-    echo '${{ steps.devin.outputs.structured-output }}' | jq .
+  env:
+    # Pass outputs through env: Devin writes this text, and in run: it would be read as shell code.
+    STRUCTURED_OUTPUT: ${{ steps.devin.outputs.structured-output }}
+  run: printf '%s\n' "$STRUCTURED_OUTPUT" | jq .
 ```
 
 ### Inline Schema (JSON)
@@ -330,7 +333,7 @@ Plain JSON also works unchanged:
 
 ```yaml
 - name: Run Devin with Structured Output
-  uses: aaronsteers/devin-action@v1
+  uses: airbytehq/devin-action@v1
   with:
     devin-token: ${{ secrets.DEVIN_AI_API_KEY }}
     prompt-text: "Review this PR and keep the structured output up to date."
@@ -361,7 +364,7 @@ For longer schemas, store them in a `.yaml` (or `.json`) file and pass the conte
     } >> "$GITHUB_OUTPUT"
 
 - name: Run Devin with Structured Output
-  uses: aaronsteers/devin-action@v1
+  uses: airbytehq/devin-action@v1
   with:
     devin-token: ${{ secrets.DEVIN_AI_API_KEY }}
     org-id: ${{ vars.DEVIN_ORG_ID }}
@@ -400,7 +403,7 @@ When using the slash command dispatch workflow here in this repo, the following 
 
 ## Example Executions
 
-For execution examples, check the [pinned issues](https://github.com/aaronsteers/devin-action/issues) here in this repo.
+For execution examples, check the [pinned issues](https://github.com/airbytehq/devin-action/issues) here in this repo.
 
 ## Example Workflow [Slash Commands]
 
@@ -433,7 +436,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Run AI Help
-        uses: aaronsteers/devin-action@v1
+        uses: airbytehq/devin-action@v1
         with:
           comment-id: ${{ github.event.client_payload.slash_command.args.named.comment-id || inputs.comment-id }}
           issue-number: ${{ github.event.client_payload.slash_command.args.named.issue || inputs.issue-number }}
